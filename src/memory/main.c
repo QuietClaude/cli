@@ -7,6 +7,8 @@
 #include "vendor/cJSON.h"
 
 #include <errno.h>
+#include <limits.h>
+#include <sys/wait.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +16,9 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 #define LOG_MAX (1024 * 1024)
 
@@ -27,6 +32,7 @@ static const char USAGE[] =
     "       qc-memory stats                        where the store is and what is in it\n"
     "       qc-memory export <file>                every memory to a new JSON file\n"
     "       qc-memory import <file> [--force]      memories from an export (qc-memory or Mnemosyne)\n"
+    "       qc-memory setup [--remove] [--yes]     add it to Claude Code (claude mcp add), or take it out\n"
     "Every verb takes --store <name> (default: default). Stores live in ~/.quietclaude/memory/.\n";
 
 /* ---------- paths ---------- */
@@ -401,6 +407,83 @@ static int cmd_tool(qc_memory_store *store, const char *tool, const char *key, c
     return is_error ? 1 : 0;
 }
 
+/* ---------- setup: register with Claude Code through its own `claude mcp add` ---------- */
+
+static char *self_path(void)
+{
+#ifdef __APPLE__
+    char raw[PATH_MAX];
+    uint32_t size = sizeof raw;
+    return _NSGetExecutablePath(raw, &size) == 0 ? realpath(raw, NULL) : NULL;
+#else
+    return realpath("/proc/self/exe", NULL);
+#endif
+}
+
+static int run_claude(char *const args[])
+{
+    fflush(stdout);
+    pid_t pid = fork();
+    if (pid < 0) {
+        perror("qc-memory: fork");
+        return 1;
+    }
+    if (pid == 0) {
+        execvp(args[0], args);
+        fprintf(stderr, "qc-memory: cannot run claude: %s. Is Claude Code installed?\n", strerror(errno));
+        _exit(127);
+    }
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}
+
+static int cmd_setup(int remove, int yes)
+{
+    char *self = self_path();
+    if (self == NULL) {
+        fprintf(stderr, "qc-memory: cannot find where qc-memory itself is installed.\n");
+        return 1;
+    }
+    char *add[] = { "claude", "mcp", "add", "--scope", "user", "qc-memory", "--", self, "serve", NULL };
+    char *del[] = { "claude", "mcp", "remove", "--scope", "user", "qc-memory", NULL };
+    char *const *args = remove ? del : add;
+    printf("This runs Claude Code's own command:\n  ");
+    for (int i = 0; args[i] != NULL; i++) {
+        printf("%s%s", i > 0 ? " " : "", args[i]);
+    }
+    printf("\n");
+    if (remove) {
+        printf("Claude Code then stops starting qc-memory. Your memories stay in ~/.quietclaude/memory.\n");
+    } else {
+        printf("Claude Code then starts qc-memory in every session, so Claude can save and search memories\n"
+               "on this computer (in ~/.quietclaude/memory). Nothing leaves this computer.\n");
+    }
+    if (!yes) {
+        int answer = ask_yes("Go ahead? [y/N] ");
+        if (answer < 0) {
+            fprintf(stderr, "qc-memory: setup needs --yes when there is no terminal.\n");
+            free(self);
+            return 1;
+        }
+        if (!answer) {
+            printf("Nothing changed.\n");
+            free(self);
+            return 0;
+        }
+    }
+    int rc = run_claude(args);
+    free(self);
+    if (rc != 0) {
+        fprintf(stderr, "qc-memory: claude mcp %s did not succeed (exit %d).\n", remove ? "remove" : "add", rc);
+        return 1;
+    }
+    printf(remove ? "Removed from Claude Code.\n"
+                  : "Done. In a new Claude Code session, ask Claude to remember something, then ask about it later.\n");
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2 || strcmp(argv[1], "help") == 0 || strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0) {
@@ -417,6 +500,7 @@ int main(int argc, char **argv)
     int npos = 0;
     int yes = 0;
     int force = 0;
+    int remove = 0;
     int limit = 20;
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--store") == 0 && i + 1 < argc) {
@@ -427,12 +511,21 @@ int main(int argc, char **argv)
             yes = 1;
         } else if (strcmp(argv[i], "--force") == 0) {
             force = 1;
+        } else if (strcmp(argv[i], "--remove") == 0 && strcmp(verb, "setup") == 0) {
+            remove = 1;
         } else if (argv[i][0] != '-' && npos < 64) {
             positional[npos++] = argv[i];
         } else {
             fputs(USAGE, stderr);
             return 2;
         }
+    }
+    if (strcmp(verb, "setup") == 0) {
+        if (npos != 0) {
+            fputs(USAGE, stderr);
+            return 2;
+        }
+        return cmd_setup(remove, yes);
     }
     int known = strcmp(verb, "serve") == 0 || strcmp(verb, "search") == 0 || strcmp(verb, "show") == 0
                 || strcmp(verb, "forget") == 0 || strcmp(verb, "stats") == 0 || strcmp(verb, "export") == 0
@@ -441,9 +534,6 @@ int main(int argc, char **argv)
                     || strcmp(verb, "import") == 0;
     if (!known || (wants_one && npos != 1) || (strcmp(verb, "search") == 0 && npos == 0)
         || ((strcmp(verb, "serve") == 0 || strcmp(verb, "stats") == 0) && npos != 0)) {
-        if (strcmp(verb, "setup") == 0) {
-            fprintf(stderr, "qc-memory: setup is not in this version yet.\n");
-        }
         fputs(USAGE, stderr);
         return 2;
     }

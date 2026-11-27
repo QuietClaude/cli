@@ -163,7 +163,7 @@ static int run_pro(int argc, char **argv)
 
 /* `qc memory` without Pro: the verbs of the free qc-memory program. With Pro installed, Pro gets
  * the whole command (it adds connect, use, the screen and the rest, and hands these verbs on). */
-static const char *const MEMORY_FREE_VERBS[] = { "search", "show", "forget", "stats", "export", "import", "serve", "help" };
+static const char *const MEMORY_FREE_VERBS[] = { "search", "show", "forget", "stats", "export", "import", "serve", "setup", "help" };
 
 static char *find_qc_memory(const char *argv0)
 {
