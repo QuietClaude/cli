@@ -194,8 +194,17 @@ the built binary in a pseudoterminal and checks that the banner is gone and the 
 
 The free launcher stays free and open source. QuietClaude Pro is a separate paid program that adds
 profiles for several Claude Code accounts, a header line you choose instead of the banner, config
-sync between your machines, and updates with `qc update`. Buy it at
+sync between your machines, updates with `qc update`, and other model providers. Buy it at
 [quietclaude.com/pro](https://quietclaude.com/pro).
+
+Other model providers: some providers offer an API that works like Anthropic's, so Claude Code can
+run on their models. With Pro, `qc provider add` saves your own key for such a provider (it asks for
+the key without showing it, checks it with one short request, and keeps it in a file only you can
+read), and `qc +<name>` starts one Claude Code session on that provider. Your Claude Code settings
+are not changed, and other terminals keep using Anthropic unless you make the provider the default.
+By default every such session says which provider it uses when it starts. Only providers with an Anthropic-compatible API work; QuietClaude does not
+translate between API formats. Anthropic does not support Claude Code on other providers' models,
+so features such as Remote Control are off in those sessions.
 
 To install it, run this and type the licence key from your Gumroad receipt when asked:
 
