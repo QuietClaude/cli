@@ -110,11 +110,23 @@ sha256_of() {
         shasum -a 256 "$1" | awk '{print $1}'
     fi
 }
-(cd "$W/srv/good/releases/latest/download" && for name in quietclaude-*; do printf '%s  %s\n' "$(sha256_of "$name")" "$name"; done > SHA256SUMS)
+for name in qc-memory-linux-x86_64 qc-memory-linux-arm64 qc-memory-darwin-x86_64 qc-memory-darwin-arm64; do
+    for dir in "$W/srv/good/releases/latest/download" "$W/srv/good/releases/download/v9.9.9"; do
+        printf '#!/bin/sh\n# qc-memory.log\ncase ${1-} in --version) echo "qc-memory 9.9.9 (SQLite store)" ;; esac\n' > "$dir/$name"
+        chmod 755 "$dir/$name"
+    done
+done
+(cd "$W/srv/good/releases/latest/download" && for name in quietclaude-* qc-memory-*; do printf '%s  %s\n' "$(sha256_of "$name")" "$name"; done > SHA256SUMS)
 cp "$W/srv/good/releases/latest/download/SHA256SUMS" "$W/srv/good/releases/download/v9.9.9/SHA256SUMS"
 cp "$W/srv/good/releases/latest/download/SHA256SUMS" "$W/srv/bad/releases/latest/download/SHA256SUMS"
 echo "echo tampered" >> "$W/srv/bad/releases/latest/download/quietclaude-linux-x86_64"
 grep -v quietclaude-linux-x86_64 "$W/srv/good/releases/latest/download/SHA256SUMS" > "$W/srv/nosum/releases/latest/download/SHA256SUMS"
+for kind in memtamper memnone; do
+    mkdir -p "$W/srv/$kind/releases/latest"
+    cp -R "$W/srv/good/releases/latest/download" "$W/srv/$kind/releases/latest/download"
+done
+echo "echo tampered" >> "$W/srv/memtamper/releases/latest/download/qc-memory-linux-x86_64"
+grep -v qc-memory- "$W/srv/good/releases/latest/download/SHA256SUMS" > "$W/srv/memnone/releases/latest/download/SHA256SUMS"
 
 python3 -I "$HERE/release_server.py" "$W/srv" > "$W/server.port" 2> "$W/server.log" &
 server_pid=$!
@@ -238,6 +250,32 @@ if [ "$status" -eq 0 ] && [ -x "$W/p9/claude" ] && printf '%s\n' "$out" | grep -
     ok "installer 9: wget fallback"
 else
     bad "installer 9: status $status: $out"
+fi
+
+out=$(installer PREFIX="$W/m1" QUIETCLAUDE_RELEASE_BASE="$BASE/good" 2>&1)
+status=$?
+out2=$(installer PREFIX="$W/m2" QUIETCLAUDE_RELEASE_BASE="$BASE/good" MEMORY=0 2>&1)
+out3=$(cd "$SCRATCH" && env -i PATH="$W/fakebin:$W/bin" HOME="$W/home" TMPDIR="$W/tmp" FAKE_OS=Linux FAKE_ARCH=x86_64 PREFIX="$W/m3" QUIETCLAUDE_RELEASE_BASE="$BASE/good" sh "$ROOT/install.sh" --no-memory 2>&1)
+out4=$(cd "$SCRATCH" && env -i PATH="$W/fakebin:$W/bin" HOME="$W/home" TMPDIR="$W/tmp" FAKE_OS=Linux FAKE_ARCH=x86_64 PREFIX="$W/m4" QUIETCLAUDE_RELEASE_BASE="$BASE/good" sh "$ROOT/install.sh" --bogus 2>&1); s4=$?
+if [ "$status" -eq 0 ] && [ -x "$W/m1/qc-memory" ] && [ "$("$W/m1/qc-memory" --version)" = "qc-memory 9.9.9 (SQLite store)" ] \
+    && printf '%s\n' "$out" | grep -q "^qc-memory installed at $W/m1/qc-memory" && printf '%s\n' "$out" | grep -q 'qc memory setup' \
+    && [ -x "$W/m2/claude" ] && [ ! -e "$W/m2/qc-memory" ] && [ -x "$W/m3/claude" ] && [ ! -e "$W/m3/qc-memory" ] \
+    && ! printf '%s' "$out2$out3" | grep -q qc-memory && [ "$s4" -eq 2 ] && [ ! -e "$W/m4/claude" ] && tmp_empty; then
+    ok "installer 10: qc-memory is installed next to the launcher by default; --no-memory or MEMORY=0 leaves it out"
+else
+    bad "installer 10: $status [$out] [$out2] [$out3] $s4 [$out4]"
+fi
+
+out=$(installer PREFIX="$W/m5" QUIETCLAUDE_RELEASE_BASE="$BASE/memtamper" 2>&1)
+status=$?
+out2=$(installer PREFIX="$W/m6" QUIETCLAUDE_RELEASE_BASE="$BASE/memnone" 2>&1)
+status2=$?
+if [ "$status" -eq 1 ] && printf '%s' "$out" | grep -q 'checksum mismatch for qc-memory-linux-x86_64; nothing was installed' \
+    && [ ! -e "$W/m5/claude" ] && [ ! -e "$W/m5/qc-memory" ] && [ "$status2" -eq 0 ] && [ -x "$W/m6/claude" ] && [ ! -e "$W/m6/qc-memory" ] \
+    && printf '%s' "$out2" | grep -q 'no qc-memory for Linux/x86_64; installing the launcher only' && tmp_empty; then
+    ok "installer 11: a tampered qc-memory stops the whole install; a release without qc-memory installs the launcher only"
+else
+    bad "installer 11: $status [$out] $status2 [$out2]"
 fi
 
 ln -s "$QC" "$W/links/qc"
@@ -1307,6 +1345,57 @@ if [ "$r1" -eq 0 ] && printf '%s' "$mq" | grep -q "^store:       $DB" && [ "$r2"
     ok "memory 10: qc memory runs qc-memory next to qc without Pro, hands everything to Pro when installed, and names Pro-only verbs"
 else
     bad "memory 10: $r1 [$mq] $r2 [$mp] [$mf] [$mh] $r5 [$mn]"
+fi
+
+
+# Phase 6: install, uninstall and setup for qc-memory.
+UM=$W/um
+mkdir -p "$UM"
+env -i PATH="$W/bin" HOME="$W/home" SOURCE="$QC" PREFIX="$UM" sh "$ROOT/install.sh" >/dev/null 2>&1
+had=$([ -x "$UM/qc-memory" ] && echo yes)
+printf '{"mcpServers":{"qc-memory":{"type":"stdio","command":"%s/qc-memory","args":["serve"]}}}\n' "$UM" > "$W/home/.claude.json"
+out=$(uninstall_env PREFIX="$UM" 2>&1)
+UF=$W/uf
+mkdir -p "$UF"
+env -i PATH="$W/bin" HOME="$W/home" SOURCE="$QC" PREFIX="$UF" MEMORY=0 sh "$ROOT/install.sh" >/dev/null 2>&1
+printf '#!/bin/sh\necho someone else\n' > "$UF/qc-memory"
+out2=$(uninstall_env PREFIX="$UF" 2>&1)
+if [ "$had" = yes ] && [ ! -e "$UM/qc-memory" ] && printf '%s' "$out" | grep -q "^Removed $UM/qc-memory\$" \
+    && printf '%s' "$out" | grep -q 'claude mcp remove --scope user qc-memory' && [ -e "$UF/qc-memory" ] && ! printf '%s' "$out2" | grep -q qc-memory; then
+    ok "uninstall 10: uninstall.sh removes qc-memory with the launcher, names the Claude Code entry to remove, and leaves a foreign qc-memory alone"
+else
+    bad "uninstall 10: had=$had [$out] [$out2]"
+fi
+
+QM20=$W/q20
+scratch_install "$QM20"
+dry=$(env -i PATH="$W/bin" HOME="$W/home" "$QM20/qc" uninstall --dry-run 2>&1)
+out=$(env -i PATH="$W/bin" HOME="$W/home" "$QM20/qc" uninstall 2>&1)
+QP20=$(cd "$QM20" && pwd -P)
+if printf '%s' "$dry" | grep -q "^Would remove $QP20/qc-memory\$" && [ ! -e "$QM20/qc-memory" ] && [ ! -e "$QM20/claude" ] \
+    && printf '%s' "$out" | grep -q "^Removed $QP20/qc-memory\$" && printf '%s' "$out" | grep -q 'claude mcp remove --scope user qc-memory'; then
+    ok "qc uninstall 20: qc uninstall removes qc-memory too (and lists it in a dry run)"
+else
+    bad "qc uninstall 20: [$dry] [$out]"
+fi
+rm -f "$W/home/.claude.json"
+
+mkdir -p "$W/setupbin"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/claude-args"\nexit ${STUB_EXIT:-0}\n' "$W" > "$W/setupbin/claude"
+chmod 755 "$W/setupbin/claude"
+: > "$W/claude-args"
+s1=$(HOME="$MH" PATH="$W/setupbin:$PATH" "$QM" setup < /dev/null 2>&1); r1=$?
+s2=$(HOME="$MH" PATH="$W/setupbin:$PATH" "$QM" setup --yes 2>&1); r2=$?
+s3=$(HOME="$MH" PATH="$W/setupbin:$PATH" QUIETCLAUDE_PRO_PATH= "$QC" memory setup --remove --yes 2>&1); r3=$?
+s4=$(HOME="$MH" PATH="$W/setupbin:$PATH" STUB_EXIT=1 "$QM" setup --yes 2>&1); r4=$?
+QMR=$(cd "$ROOT" && pwd -P)/qc-memory
+if [ "$r1" -eq 1 ] && printf '%s' "$s1" | grep -q 'needs --yes' && printf '%s' "$s1" | grep -q "claude mcp add --scope user qc-memory -- $QMR serve" \
+    && [ "$r2" -eq 0 ] && [ "$r3" -eq 0 ] && [ "$r4" -eq 1 ] && printf '%s' "$s4" | grep -q 'did not succeed' \
+    && [ "$(sed -n 1p "$W/claude-args")" = "mcp add --scope user qc-memory -- $QMR serve" ] \
+    && [ "$(sed -n 2p "$W/claude-args")" = "mcp remove --scope user qc-memory" ]; then
+    ok "memory 11: setup shows Claude Code's own command, asks (or --yes), runs claude mcp add or remove, and reports a failure"
+else
+    bad "memory 11: $r1 [$s1] $r2 [$s2] $r3 [$s3] $r4 [$s4] $(cat "$W/claude-args")"
 fi
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
