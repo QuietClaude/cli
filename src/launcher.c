@@ -37,10 +37,27 @@ static const char *base_name(const char *path)
     return slash != NULL ? slash + 1 : path;
 }
 
+/* "+zai": a whole word of 1 to 32 characters from a-z, 0-9 and -. Anything else that starts with
+ * "+", such as "+1, go ahead", is an ordinary argument for Claude Code. */
+static int is_provider_word(const char *word)
+{
+    size_t len = strlen(word);
+    if (len < 2 || len > 33 || word[0] != '+' || word[1] == '-') {
+        return 0;
+    }
+    for (size_t i = 1; i < len; i++) {
+        char c = word[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int is_pro_word(const char *word)
 {
-    static const char *const words[] = { "pro", "profile", "header", "sync", "--profile" };
-    if (word[0] == '@') {
+    static const char *const words[] = { "pro", "profile", "header", "sync", "--profile", "provider" };
+    if (word[0] == '@' || is_provider_word(word)) {
         return 1;
     }
     for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {

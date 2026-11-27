@@ -295,7 +295,7 @@ else
     bad "dispatch 14: status $status: $out"
 fi
 
-for args in "@work" "--profile work" "profile list" "header show" "sync status"; do
+for args in "@work" "--profile work" "profile list" "header show" "sync status" "+zai" "provider list"; do
     eval "set -- $args"
     err=$(env -u QUIETCLAUDE_PRO_PATH HOME="$W/home" "$W/links/qc" "$@" 2>&1 >/dev/null)
     status=$?
@@ -312,6 +312,14 @@ for args in "@work" "--profile work" "profile list" "header show" "sync status";
         bad "dispatch 15: qc $args stub status $status: $out"
     fi
 done
+
+out=$(env -u QUIETCLAUDE_PRO_PATH HOME="$W/home" QUIETCLAUDE_CLAUDE_PATH="$W/stubclaude" "$W/links/qc" '+1, go ahead' 2>&1 | cat)
+out2=$(env -u QUIETCLAUDE_PRO_PATH HOME="$W/home" QUIETCLAUDE_CLAUDE_PATH="$W/stubclaude" "$W/links/qc" +Zai 2>&1 | cat)
+if printf '%s' "$out" | grep -q 'stub claude: +1, go ahead' && printf '%s' "$out2" | grep -q 'stub claude: +Zai'; then
+    ok "dispatch 15b: words that only start with + go to Claude Code"
+else
+    bad "dispatch 15b: $out | $out2"
+fi
 
 out=$(QUIETCLAUDE_PRO_PATH="$W/pro" QUIETCLAUDE_CLAUDE_PATH="$W/stubclaude" "$W/links/qc" --model opus -p 'reply ok' 2>&1 | cat)
 if printf '%s' "$out" | grep -q 'pro stub: --model opus -p reply ok' && printf '%s' "$out" | grep -q 'QUIETCLAUDE_CORE_VERSION=0.4.2' \
