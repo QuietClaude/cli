@@ -161,6 +161,76 @@ static int run_pro(int argc, char **argv)
     return qc_exec_claude(pro, argv);
 }
 
+/* `qc memory` without Pro: the verbs of the free qc-memory program. With Pro installed, Pro gets
+ * the whole command (it adds connect, use, the screen and the rest, and hands these verbs on). */
+static const char *const MEMORY_FREE_VERBS[] = { "search", "show", "forget", "stats", "export", "import", "serve", "help" };
+
+static char *find_qc_memory(const char *argv0)
+{
+    const char *forced = getenv("QUIETCLAUDE_MEMORY_PATH");
+    if (forced != NULL && forced[0] != '\0') {
+        return qc_xstrdup(forced);
+    }
+    char *self = qc_launcher_path(argv0);
+    if (self != NULL) {
+        char *slash = strrchr(self, '/');
+        if (slash != NULL) {
+            *slash = '\0';
+            char *next_to_qc = qc_join_path(self, "qc-memory");
+            free(self);
+            if (qc_is_executable_file(next_to_qc)) {
+                return next_to_qc;
+            }
+            free(next_to_qc);
+        } else {
+            free(self);
+        }
+    }
+    const char *home = getenv("HOME");
+    if (home != NULL && home[0] != '\0') {
+        char *own = qc_join_path(home, ".quietclaude/bin/qc-memory");
+        if (qc_is_executable_file(own)) {
+            return own;
+        }
+        free(own);
+    }
+    return NULL;
+}
+
+static int run_memory(int argc, char **argv)
+{
+    char *pro = find_pro();
+    if (pro != NULL) {
+        free(pro);
+        return run_pro(argc, argv);
+    }
+    int free_verb = argc == 2;
+    for (size_t i = 0; argc > 2 && i < sizeof MEMORY_FREE_VERBS / sizeof MEMORY_FREE_VERBS[0]; i++) {
+        free_verb = free_verb || strcmp(argv[2], MEMORY_FREE_VERBS[i]) == 0;
+    }
+    if (!free_verb) {
+        print_pro_nudge("qc memory");
+        return 2;
+    }
+    char **args = qc_xmalloc(sizeof(char *) * ((size_t)argc + 1));
+    args[0] = "qc-memory";
+    args[1] = argc == 2 ? "help" : argv[2];
+    for (int i = 3; i < argc; i++) {
+        args[i - 1] = argv[i];
+    }
+    args[argc > 2 ? argc - 1 : 2] = NULL;
+    char *program = find_qc_memory(argv[0]);
+    if (program != NULL) {
+        execv(program, args);
+    } else {
+        execvp("qc-memory", args);
+    }
+    fprintf(stderr, "quietclaude: qc-memory is not installed. It comes with the free install: %s\n", QUIETCLAUDE_INSTALL_LINE);
+    free(program);
+    free(args);
+    return 1;
+}
+
 /* qc update belongs to Pro. With Pro installed it runs `pro update`, which checks the licence first;
  * without Pro it prints the nudge. Run through sudo it would change root's files, so it refuses. */
 static int run_update(int argc, char **argv)
@@ -219,6 +289,9 @@ int main(int argc, char **argv)
         }
         if (is_pro_word(argv[1])) {
             return run_pro(argc, argv);
+        }
+        if (strcmp(argv[1], "memory") == 0) {
+            return run_memory(argc, argv);
         }
     }
 
