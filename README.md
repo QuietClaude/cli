@@ -75,7 +75,7 @@ One line, the same way you installed:
 curl -fsSL https://quietclaude.com/uninstall.sh | sh
 ```
 
-It removes the `claude` launcher and the `qc` link, and nothing else. Before it deletes a `claude`
+It removes the `claude` launcher, the `qc` link and `qc-memory`, and nothing else. Before it deletes a `claude`
 it checks that the file is QuietClaude, so Claude Code's own `claude` is never touched. Afterwards
 the name `claude` goes back to Claude Code. If you added an alias for it to your shell profile,
 remove that line yourself.
@@ -91,7 +91,9 @@ To see what it would remove without removing anything, add `DRY_RUN=1` the same 
 
 QuietClaude Pro keeps its licence, profiles and sync files in `~/.quietclaude`. The script leaves
 that folder alone and tells you how to delete it. Pro profiles hold separate Claude logins, so
-check before you remove it. From a clone, `make uninstall` runs the same script.
+check before you remove it. Your memories are in the same folder, in `~/.quietclaude/memory`. If you
+ran `qc memory setup`, the script prints `claude mcp remove --scope user qc-memory`, which takes
+`qc-memory` out of Claude Code. From a clone, `make uninstall` runs the same script.
 
 Once `qc` is installed you can also ask it to remove itself:
 
@@ -99,8 +101,8 @@ Once `qc` is installed you can also ask it to remove itself:
 qc uninstall
 ```
 
-It removes the launcher, the `qc` link and the Pro program (`~/.quietclaude/pro`), and it keeps your
-Pro licence, profiles and sync files. `qc uninstall --dry-run` shows what it would remove first.
+It removes the launcher, the `qc` link, `qc-memory` and the Pro program (`~/.quietclaude/pro`), and it
+keeps your Pro licence, profiles, sync files and memories. `qc uninstall --dry-run` shows what it would remove first.
 `qc uninstall --purge` also deletes `~/.quietclaude`, after you type `yes`; add `--yes` to skip the
 question when there is no terminal. It never asks for `sudo` on its own: when the folder is not
 yours to write to, it prints `sudo qc uninstall` and stops. It only works under the name `qc`, so
