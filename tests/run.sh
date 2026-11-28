@@ -110,11 +110,23 @@ sha256_of() {
         shasum -a 256 "$1" | awk '{print $1}'
     fi
 }
-(cd "$W/srv/good/releases/latest/download" && for name in quietclaude-*; do printf '%s  %s\n' "$(sha256_of "$name")" "$name"; done > SHA256SUMS)
+for name in qc-memory-linux-x86_64 qc-memory-linux-arm64 qc-memory-darwin-x86_64 qc-memory-darwin-arm64; do
+    for dir in "$W/srv/good/releases/latest/download" "$W/srv/good/releases/download/v9.9.9"; do
+        printf '#!/bin/sh\n# qc-memory.log\ncase ${1-} in --version) echo "qc-memory 9.9.9 (SQLite store)" ;; esac\n' > "$dir/$name"
+        chmod 755 "$dir/$name"
+    done
+done
+(cd "$W/srv/good/releases/latest/download" && for name in quietclaude-* qc-memory-*; do printf '%s  %s\n' "$(sha256_of "$name")" "$name"; done > SHA256SUMS)
 cp "$W/srv/good/releases/latest/download/SHA256SUMS" "$W/srv/good/releases/download/v9.9.9/SHA256SUMS"
 cp "$W/srv/good/releases/latest/download/SHA256SUMS" "$W/srv/bad/releases/latest/download/SHA256SUMS"
 echo "echo tampered" >> "$W/srv/bad/releases/latest/download/quietclaude-linux-x86_64"
 grep -v quietclaude-linux-x86_64 "$W/srv/good/releases/latest/download/SHA256SUMS" > "$W/srv/nosum/releases/latest/download/SHA256SUMS"
+for kind in memtamper memnone; do
+    mkdir -p "$W/srv/$kind/releases/latest"
+    cp -R "$W/srv/good/releases/latest/download" "$W/srv/$kind/releases/latest/download"
+done
+echo "echo tampered" >> "$W/srv/memtamper/releases/latest/download/qc-memory-linux-x86_64"
+grep -v qc-memory- "$W/srv/good/releases/latest/download/SHA256SUMS" > "$W/srv/memnone/releases/latest/download/SHA256SUMS"
 
 python3 -I "$HERE/release_server.py" "$W/srv" > "$W/server.port" 2> "$W/server.log" &
 server_pid=$!
@@ -240,6 +252,32 @@ else
     bad "installer 9: status $status: $out"
 fi
 
+out=$(installer PREFIX="$W/m1" QUIETCLAUDE_RELEASE_BASE="$BASE/good" 2>&1)
+status=$?
+out2=$(installer PREFIX="$W/m2" QUIETCLAUDE_RELEASE_BASE="$BASE/good" MEMORY=0 2>&1)
+out3=$(cd "$SCRATCH" && env -i PATH="$W/fakebin:$W/bin" HOME="$W/home" TMPDIR="$W/tmp" FAKE_OS=Linux FAKE_ARCH=x86_64 PREFIX="$W/m3" QUIETCLAUDE_RELEASE_BASE="$BASE/good" sh "$ROOT/install.sh" --no-memory 2>&1)
+out4=$(cd "$SCRATCH" && env -i PATH="$W/fakebin:$W/bin" HOME="$W/home" TMPDIR="$W/tmp" FAKE_OS=Linux FAKE_ARCH=x86_64 PREFIX="$W/m4" QUIETCLAUDE_RELEASE_BASE="$BASE/good" sh "$ROOT/install.sh" --bogus 2>&1); s4=$?
+if [ "$status" -eq 0 ] && [ -x "$W/m1/qc-memory" ] && [ "$("$W/m1/qc-memory" --version)" = "qc-memory 9.9.9 (SQLite store)" ] \
+    && printf '%s\n' "$out" | grep -q "^qc-memory installed at $W/m1/qc-memory" && printf '%s\n' "$out" | grep -q 'qc memory setup' \
+    && [ -x "$W/m2/claude" ] && [ ! -e "$W/m2/qc-memory" ] && [ -x "$W/m3/claude" ] && [ ! -e "$W/m3/qc-memory" ] \
+    && ! printf '%s' "$out2$out3" | grep -q qc-memory && [ "$s4" -eq 2 ] && [ ! -e "$W/m4/claude" ] && tmp_empty; then
+    ok "installer 10: qc-memory is installed next to the launcher by default; --no-memory or MEMORY=0 leaves it out"
+else
+    bad "installer 10: $status [$out] [$out2] [$out3] $s4 [$out4]"
+fi
+
+out=$(installer PREFIX="$W/m5" QUIETCLAUDE_RELEASE_BASE="$BASE/memtamper" 2>&1)
+status=$?
+out2=$(installer PREFIX="$W/m6" QUIETCLAUDE_RELEASE_BASE="$BASE/memnone" 2>&1)
+status2=$?
+if [ "$status" -eq 1 ] && printf '%s' "$out" | grep -q 'checksum mismatch for qc-memory-linux-x86_64; nothing was installed' \
+    && [ ! -e "$W/m5/claude" ] && [ ! -e "$W/m5/qc-memory" ] && [ "$status2" -eq 0 ] && [ -x "$W/m6/claude" ] && [ ! -e "$W/m6/qc-memory" ] \
+    && printf '%s' "$out2" | grep -q 'no qc-memory for Linux/x86_64; installing the launcher only' && tmp_empty; then
+    ok "installer 11: a tampered qc-memory stops the whole install; a release without qc-memory installs the launcher only"
+else
+    bad "installer 11: $status [$out] $status2 [$out2]"
+fi
+
 ln -s "$QC" "$W/links/qc"
 ln -s "$QC" "$W/links/claude"
 cat > "$W/stubclaude" <<'SCRIPT'
@@ -295,7 +333,7 @@ else
     bad "dispatch 14: status $status: $out"
 fi
 
-for args in "@work" "--profile work" "profile list" "header show" "sync status"; do
+for args in "@work" "--profile work" "profile list" "header show" "sync status" "+zai" "provider list"; do
     eval "set -- $args"
     err=$(env -u QUIETCLAUDE_PRO_PATH HOME="$W/home" "$W/links/qc" "$@" 2>&1 >/dev/null)
     status=$?
@@ -312,6 +350,14 @@ for args in "@work" "--profile work" "profile list" "header show" "sync status";
         bad "dispatch 15: qc $args stub status $status: $out"
     fi
 done
+
+out=$(env -u QUIETCLAUDE_PRO_PATH HOME="$W/home" QUIETCLAUDE_CLAUDE_PATH="$W/stubclaude" "$W/links/qc" '+1, go ahead' 2>&1 | cat)
+out2=$(env -u QUIETCLAUDE_PRO_PATH HOME="$W/home" QUIETCLAUDE_CLAUDE_PATH="$W/stubclaude" "$W/links/qc" +Zai 2>&1 | cat)
+if printf '%s' "$out" | grep -q 'stub claude: +1, go ahead' && printf '%s' "$out2" | grep -q 'stub claude: +Zai'; then
+    ok "dispatch 15b: words that only start with + go to Claude Code"
+else
+    bad "dispatch 15b: $out | $out2"
+fi
 
 out=$(QUIETCLAUDE_PRO_PATH="$W/pro" QUIETCLAUDE_CLAUDE_PATH="$W/stubclaude" "$W/links/qc" --model opus -p 'reply ok' 2>&1 | cat)
 if printf '%s' "$out" | grep -q 'pro stub: --model opus -p reply ok' && printf '%s' "$out" | grep -q 'QUIETCLAUDE_CORE_VERSION=0.4.2' \
@@ -1077,6 +1123,294 @@ if "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -I "$ROOT/src" -o "$W/standalone" 
     ok "library: core.h compiles standalone against libquietclaude.a"
 else
     bad "library: standalone program did not build or run"
+fi
+
+
+# qc-memory: the free local memory server (Plan/second-brain Phase 5).
+QM=${QM:-"$ROOT/qc-memory"}
+QMT=${QMT:-"$HERE/qc-memory-testing"}
+MH=$W/memhome
+mkdir -p "$MH"
+mode_of() {
+    if stat -c '%a' "$1" >/dev/null 2>&1; then stat -c '%a' "$1"; else stat -f '%Lp' "$1"; fi
+}
+mc() {
+    python3 -I "$HERE/mcp_client.py" "$MH" "$QM" "$@"
+}
+field() {
+    # field <reply line> <python expression on r>
+    printf '%s' "$1" | python3 -I -c 'import json,sys; t=sys.stdin.read().split(" ",2); r=json.loads(t[2]); print(eval(sys.argv[1]))' "$2"
+}
+
+out=$(printf '%s\n' '{"jsonrpc":"2.0","id":7,"method":"ping"}' '{"jsonrpc":"2.0","id":8,"method":"nope"}' '{not json' \
+    '{"jsonrpc":"2.0","id":9,"method":"tools/list"}' | mc)
+s=$?
+init=$(printf '%s\n' '{"jsonrpc":"2.0","id":5,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}' | mc)
+names=$(printf '%s' "$out" | grep '^9 ' | cut -d' ' -f2- | python3 -I -c 'import json,sys; print(",".join(t["name"] for t in json.load(sys.stdin)["tools"]))')
+if [ "$s" -eq 0 ] && printf '%s\n' "$out" | grep -qx '7 {}' && printf '%s\n' "$out" | grep -q '^8 .*-32601' \
+    && printf '%s\n' "$out" | grep -q '^None .*-32700' \
+    && [ "$names" = "mnemosyne_remember,mnemosyne_recall,mnemosyne_get,mnemosyne_update,mnemosyne_invalidate,mnemosyne_forget,mnemosyne_list,mnemosyne_export,mnemosyne_import" ] \
+    && printf '%s' "$init" | grep -q '"protocolVersion": "2025-06-18"' && [ "$(mode_of "$MH/.quietclaude/memory")" = 700 ] \
+    && [ "$(mode_of "$MH/.quietclaude/memory/default.db")" = 600 ] && [ "$(mode_of "$MH/.quietclaude/memory/qc-memory.log")" = 600 ]; then
+    ok "memory 1: qc-memory serve speaks MCP on stdio (only JSON on stdout), lists the nine Mnemosyne tools; store and log are private"
+else
+    bad "memory 1: $s [$out] [$init] [$names]"
+fi
+
+long=$(python3 -I -c 'print("[widget] long note " + "word " * 200)')
+out=$(mc <<SCRIPT
+mnemosyne_remember {"content":"[widget] We chose cJSON for JSON parsing because it is small","importance":0.9,"source":"decision","veracity":"stated","metadata":{"project":"widget","branch":"main"}}
+mnemosyne_recall {"query":"which JSON library do we use"}
+mnemosyne_remember {"content":"$long"}
+mnemosyne_recall {"query":"long note"}
+SCRIPT
+)
+r1=$(printf '%s\n' "$out" | grep '^1 ')
+r2=$(printf '%s\n' "$out" | grep '^2 ')
+r4=$(printf '%s\n' "$out" | grep '^4 ')
+if [ "$(field "$r1" 'sorted(r)')" = "['bank', 'content_preview', 'memory_id', 'status']" ] && [ "$(field "$r1" 'r["status"]')" = stored ] \
+    && field "$r1" 'r["memory_id"]' | grep -Eqx '[0-9a-f]{16}' \
+    && [ "$(field "$r2" 'r["status"], r["count"], r["bank"]')" = "('ok', 1, 'default')" ] \
+    && [ "$(field "$r2" 'sorted(r["results"][0])')" = "['content', 'fts_score', 'id', 'importance', 'scope', 'score', 'source', 'superseded_by', 'timestamp', 'valid_until', 'veracity']" ] \
+    && [ "$(field "$r2" 'r["results"][0]["id"] == '"$(field "$r1" 'repr(r["memory_id"])')")" = True ] \
+    && [ "$(field "$r2" 'r["results"][0]["source"], r["results"][0]["veracity"], r["results"][0]["importance"]')" = "('decision', 'stated', 0.9)" ] \
+    && [ "$(field "$r4" 'len(r["results"][0]["content"])')" -eq 500 ] \
+    && [ "$(field "$(printf '%s\n' "$out" | grep '^3 ')" 'len(r["content_preview"])')" -eq 100 ]; then
+    ok "memory 2: remember and recall answer with Mnemosyne's fields; recall shows 500 characters, the preview 100"
+else
+    bad "memory 2: [$out]"
+fi
+
+secrets=$(mc <<'SCRIPT'
+mnemosyne_remember {"content":"the key is sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345"}
+mnemosyne_remember {"content":"token ghp_abcdefghijklmnopqrstuvwxyz0123456789"}
+mnemosyne_remember {"content":"-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----"}
+mnemosyne_remember {"content":"db password=hunter2hunter2"}
+mnemosyne_remember {"content":"session cookie Zx8Kq2LmN4pR7sT1vW3yA5bC9dE6fG0hJ"}
+mnemosyne_remember {"content":"ok","metadata":{"api_key":"sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345"}}
+mnemosyne_remember {"content":"[widget] the release key lives in ~/.secrets/release.pem; password is in ~/.secrets"}
+mnemosyne_remember {"content":"[widget] fixed in commit 3df1fbe9a2c4d5e6f708192a3b4c5d6e7f809a1b, see Plan/second-brain/Phase-4-Profiles-And-Sync.md"}
+SCRIPT
+)
+refused=$(printf '%s\n' "$secrets" | grep -c '"status": "refused"')
+stored=$(printf '%s\n' "$secrets" | grep -c '"status": "stored"')
+if [ "$refused" -eq 6 ] && [ "$stored" -eq 2 ] && printf '%s\n' "$secrets" | grep '^1 1 ' | grep -q 'save where the secret lives instead' \
+    && ! grep -aq 'hunter2hunter2\|abcdefghijklmnopqrstuvwxyz012345' "$MH/.quietclaude/memory/default.db"*; then
+    ok "memory 3: keys, tokens, private keys and passwords are refused (in content and metadata); paths, commit ids and file names are kept"
+else
+    bad "memory 3: refused=$refused stored=$stored [$secrets]"
+fi
+
+out=$(mc <<'SCRIPT'
+mnemosyne_remember {"content":"[rank] deploy uses coolify redeploy","importance":0.2}
+mnemosyne_remember {"content":"[rank] deploy uses coolify redeploy button","importance":0.9}
+mnemosyne_remember {"content":"[rank] deploy expired note coolify","valid_until":"2000-01-01"}
+mnemosyne_recall {"query":"coolify deploy"}
+mnemosyne_recall {"query":"coolify deploy","fts_weight":1,"importance_weight":0}
+SCRIPT
+)
+low=$(field "$(printf '%s\n' "$out" | grep '^1 ')" 'r["memory_id"]')
+high=$(field "$(printf '%s\n' "$out" | grep '^2 ')" 'r["memory_id"]')
+first=$(field "$(printf '%s\n' "$out" | grep '^4 ')" 'r["results"][0]["id"]')
+count=$(field "$(printf '%s\n' "$out" | grep '^4 ')" 'r["count"]')
+text_first=$(field "$(printf '%s\n' "$out" | grep '^5 ')" 'r["results"][0]["id"]')
+out2=$(mc <<SCRIPT
+mnemosyne_invalidate {"memory_id":"$high","replacement_id":"$low"}
+mnemosyne_recall {"query":"coolify deploy"}
+mnemosyne_update {"memory_id":"$low","content":"[rank] deploy uses dokploy now"}
+mnemosyne_recall {"query":"coolify"}
+mnemosyne_recall {"query":"dokploy"}
+mnemosyne_get {"memory_id":"$high"}
+SCRIPT
+)
+if [ "$first" = "$high" ] && [ "$count" -eq 2 ] && [ "$text_first" = "$low" ] \
+    && [ "$(field "$(printf '%s\n' "$out2" | grep '^1 ')" 'r["status"]')" = invalidated ] \
+    && [ "$(field "$(printf '%s\n' "$out2" | grep '^2 ')" '[x["id"] for x in r["results"]]')" = "['$low']" ] \
+    && [ "$(field "$(printf '%s\n' "$out2" | grep '^3 ')" 'r')" = "{'memory_id': '$low', 'status': 'updated'}" ] \
+    && [ "$(field "$(printf '%s\n' "$out2" | grep '^4 ')" 'r["count"]')" -eq 0 ] \
+    && [ "$(field "$(printf '%s\n' "$out2" | grep '^5 ')" 'r["results"][0]["id"]')" = "$low" ] \
+    && [ "$(field "$(printf '%s\n' "$out2" | grep '^6 ')" 'r["memory"]["superseded_by"]')" = "$low" ]; then
+    ok "memory 4: ranking mixes text match and importance (weights honoured); outdated, expired and replaced memories are skipped; update reindexes"
+else
+    bad "memory 4: first=$first high=$high low=$low count=$count text_first=$text_first [$out2]"
+fi
+
+out=$(mc <<'SCRIPT'
+mnemosyne_get {"memory_id":"0000000000000000"}
+mnemosyne_update {"memory_id":"0000000000000000","importance":1}
+mnemosyne_forget {"memory_id":"0000000000000000"}
+mnemosyne_invalidate {"memory_id":"0000000000000000"}
+mnemosyne_list {"since":"1d","projects":["widget"]}
+mnemosyne_list {"since":"1d","summary":true}
+mnemosyne_list {"since":"1d","metadata":{"branch":"main"}}
+mnemosyne_list {}
+mnemosyne_nothing {}
+SCRIPT
+)
+nf=$(printf '%s\n' "$out" | grep -c '"status": "memory_not_found"')
+l5=$(printf '%s\n' "$out" | grep '^5 ')
+l6=$(printf '%s\n' "$out" | grep '^6 ')
+l7=$(printf '%s\n' "$out" | grep '^7 ')
+if [ "$nf" -eq 4 ] && [ "$(field "$l5" 'r["count"]')" -eq 4 ] && [ "$(field "$l5" 'type(r["memories"][0]["metadata"]).__name__')" = dict ] \
+    && [ "$(field "$l6" 'r["by_project"]["widget"]')" -eq 4 ] && [ "$(field "$l7" 'r["count"]')" -eq 1 ] \
+    && printf '%s\n' "$out" | grep -q '^8 1 .*since is required' && printf '%s\n' "$out" | grep -q '^9 .*unknown tool'; then
+    ok "memory 5: get, update, forget and invalidate say memory_not_found; list filters by project, metadata and window, or counts"
+else
+    bad "memory 5: nf=$nf [$out]"
+fi
+
+DB=$MH/.quietclaude/memory/default.db
+id=$(field "$(printf '%s\n' "$(mc <<'SCRIPT'
+mnemosyne_remember {"content":"[cli] forget me later, banana"}
+SCRIPT
+)" | grep '^1 ')" 'r["memory_id"]')
+srch=$(HOME="$MH" "$QM" search banana 2>&1)
+show=$(HOME="$MH" "$QM" show "$id" 2>&1)
+noyes=$(HOME="$MH" "$QM" forget "$id" < /dev/null 2>&1); r1=$?
+stats=$(HOME="$MH" "$QM" stats 2>&1)
+gone=$(HOME="$MH" "$QM" forget "$id" --yes 2>&1); r2=$?
+after=$(HOME="$MH" "$QM" search banana 2>&1)
+left=$(cat "$DB"* | grep -ac 'forget me later')
+usage=$(HOME="$MH" "$QM" frobnicate 2>&1); r3=$?
+if printf '%s' "$srch" | grep -q "^$id  20[0-9-]*  0.50  \[cli\] forget me later, banana" && printf '%s' "$show" | grep -q "^id:          $id" \
+    && printf '%s' "$show" | grep -q '^importance:  0.50' && printf '%s' "$stats" | grep -qx "store:       $(cd "$(dirname "$DB")" && pwd -P)/default.db" \
+    && printf '%s' "$stats" | grep -q '^schema:      1' && printf '%s' "$stats" | grep -Eq '^memories:    [0-9]+ \(1 outdated\)' \
+    && [ "$r2" -eq 0 ] && [ "$after" = "No memories match." ] && [ "$left" -eq 0 ] && [ "$r3" -eq 2 ] && printf '%s' "$usage" | grep -q '^usage: qc-memory'; then
+    case $noyes in *"needs --yes"*) [ "$r1" -eq 1 ] && ok "memory 6: search, show, stats and forget (asks first, --yes for scripts) on the command line" || bad "memory 6: r1=$r1" ;;
+        *) bad "memory 6: forget without a terminal: $r1 [$noyes]" ;; esac
+else
+    bad "memory 6: [$srch] [$show] [$stats] $r2 [$after] $r3"
+fi
+
+EX=$W/mem-export.json
+exp=$(HOME="$MH" "$QM" export "$EX" 2>&1); r1=$?
+again=$(HOME="$MH" "$QM" export "$EX" 2>&1); r2=$?
+imp=$(HOME="$MH" "$QM" import "$EX" --store copy 2>&1); r3=$?
+imp2=$(HOME="$MH" "$QM" import "$EX" --store copy 2>&1)
+printf '[{"id":"fdde10f22f624005","content":"[mnemo] from a Mnemosyne server","source":"fact","timestamp":"2026-11-27T10:34:13.822232","importance":0.6,"metadata":"{\\"project\\": \\"mnemo\\"}","veracity":"tool"},{"content":"token=Zx8Kq2LmN4pR7sT1vW3yA5bC9dE6fG0hJ"}]' > "$W/mnemo.json"
+imp3=$(HOME="$MH" "$QM" import "$W/mnemo.json" --store copy 2>&1)
+mshow=$(HOME="$MH" "$QM" show fdde10f22f624005 --store copy 2>&1)
+total=$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["memories"]))' "$EX")
+if [ "$r1" -eq 0 ] && [ "$(mode_of "$EX")" = 600 ] && [ "$r2" -eq 1 ] && printf '%s' "$again" | grep -q 'never overwrites' \
+    && [ "$r3" -eq 0 ] && printf '%s' "$imp" | grep -q "^Imported $total, skipped 0" && printf '%s' "$imp2" | grep -q "^Imported 0, skipped $total" \
+    && printf '%s' "$imp3" | grep -q '^Imported 1, skipped 0 already there, refused 1' \
+    && printf '%s' "$mshow" | grep -q '^created:     2026-11-27T10:34:13' && printf '%s' "$mshow" | grep -q '"project":"mnemo"'; then
+    ok "memory 7: export to a new private file and import keep ids and dates; importing twice skips; a Mnemosyne-shaped file imports; secrets are refused"
+else
+    bad "memory 7: $r1 [$exp] $r2 [$again] $r3 [$imp] [$imp2] [$imp3] [$mshow]"
+fi
+
+SV=$W/schema-home
+mkdir -p "$SV"
+printf '%s\n' 'mnemosyne_remember {"content":"[schema] kept across versions"}' | python3 -I "$HERE/mcp_client.py" "$SV" "$QM" >/dev/null
+SDB=$SV/.quietclaude/memory/default.db
+v1=$(HOME="$SV" "$QM" stats | sed -n 's/^schema: *//p')
+v2=$(HOME="$SV" "$QMT" stats | sed -n 's/^schema: *//p')
+kept=$(HOME="$SV" "$QMT" search versions | grep -c 'kept across versions')
+older=$(HOME="$SV" "$QM" stats 2>&1); r1=$?
+sum_before=$(cksum < "$SDB")
+srv=$(printf '%s\n' 'mnemosyne_recall {"query":"kept"}' | python3 -I "$HERE/mcp_client.py" "$SV" "$QM")
+sum_after=$(cksum < "$SDB")
+if [ "$v1" = 1 ] && [ "$v2" = 2 ] && [ "$kept" -eq 1 ] && [ "$r1" -eq 1 ] && printf '%s' "$older" | grep -q 'newer qc-memory (schema 2.*update qc-memory' \
+    && printf '%s' "$srv" | grep -q '^1 1 .*update qc-memory' && [ "$sum_before" = "$sum_after" ]; then
+    ok "memory 8: a store from an older qc-memory is carried forward; a newer store is refused by an older binary and left untouched"
+else
+    bad "memory 8: v1=$v1 v2=$v2 kept=$kept $r1 [$older] [$srv]"
+fi
+
+for n in 1 2 3 4; do
+    python3 -I -c 'import sys; [print("mnemosyne_remember {\"content\":\"[busy] parallel writer %s note %d\"}" % (sys.argv[1], i)) for i in range(25)]' "$n" \
+        | python3 -I "$HERE/mcp_client.py" "$MH" "$QM" > "$W/busy.$n" &
+    writers="${writers:-} $!"
+done
+for p in $writers; do wait "$p"; done
+busy_ok=$(cat "$W/busy.1" "$W/busy.2" "$W/busy.3" "$W/busy.4" | grep -c '"status": "stored"')
+busy_n=$(HOME="$MH" "$QM" search parallel writer --limit 200 | grep -c 'parallel writer')
+if [ "$busy_ok" -eq 100 ] && [ "$busy_n" -eq 100 ]; then
+    ok "memory 9: four sessions writing at once all succeed (one store, several Claude Code sessions)"
+else
+    bad "memory 9: stored=$busy_ok found=$busy_n"
+fi
+
+mq=$(HOME="$MH" QUIETCLAUDE_PRO_PATH= "$QC" memory stats 2>&1); r1=$?
+mp=$(HOME="$MH" "$QC" memory connect x https://x 2>&1); r2=$?
+printf '#!/bin/sh\necho "pro: $*"\n' > "$W/fake-pro"
+chmod 755 "$W/fake-pro"
+mf=$(HOME="$MH" QUIETCLAUDE_PRO_PATH="$W/fake-pro" "$QC" memory connect x https://x 2>&1)
+mh=$(HOME="$MH" "$QC" memory 2>&1)
+mn=$(HOME="$MH" QUIETCLAUDE_MEMORY_PATH="$W/no-such" PATH=/nonexistent "$QC" memory stats 2>&1); r5=$?
+if [ "$r1" -eq 0 ] && printf '%s' "$mq" | grep -qx "store:       $(cd "$(dirname "$DB")" && pwd -P)/default.db" && [ "$r2" -eq 2 ] && printf '%s' "$mp" | grep -q "'qc memory' is part of QuietClaude Pro" \
+    && [ "$mf" = "pro: memory connect x https://x" ] && printf '%s' "$mh" | grep -q '^usage: qc-memory' \
+    && [ "$r5" -eq 1 ] && printf '%s' "$mn" | grep -q 'qc-memory is not installed'; then
+    ok "memory 10: qc memory runs qc-memory next to qc without Pro, hands everything to Pro when installed, and names Pro-only verbs"
+else
+    bad "memory 10: $r1 [$mq] $r2 [$mp] [$mf] [$mh] $r5 [$mn]"
+fi
+
+
+# Phase 6: install, uninstall and setup for qc-memory.
+UM=$W/um
+mkdir -p "$UM"
+env -i PATH="$W/bin" HOME="$W/home" SOURCE="$QC" PREFIX="$UM" sh "$ROOT/install.sh" >/dev/null 2>&1
+had=$([ -x "$UM/qc-memory" ] && echo yes)
+printf '{"mcpServers":{"qc-memory":{"type":"stdio","command":"%s/qc-memory","args":["serve"]}}}\n' "$UM" > "$W/home/.claude.json"
+out=$(uninstall_env PREFIX="$UM" 2>&1)
+UF=$W/uf
+mkdir -p "$UF"
+env -i PATH="$W/bin" HOME="$W/home" SOURCE="$QC" PREFIX="$UF" MEMORY=0 sh "$ROOT/install.sh" >/dev/null 2>&1
+printf '#!/bin/sh\necho someone else\n' > "$UF/qc-memory"
+out2=$(uninstall_env PREFIX="$UF" 2>&1)
+if [ "$had" = yes ] && [ ! -e "$UM/qc-memory" ] && printf '%s' "$out" | grep -q "^Removed $UM/qc-memory\$" \
+    && printf '%s' "$out" | grep -q 'claude mcp remove --scope user qc-memory' && [ -e "$UF/qc-memory" ] && ! printf '%s' "$out2" | grep -q qc-memory; then
+    ok "uninstall 10: uninstall.sh removes qc-memory with the launcher, names the Claude Code entry to remove, and leaves a foreign qc-memory alone"
+else
+    bad "uninstall 10: had=$had [$out] [$out2]"
+fi
+
+QM20=$W/q20
+scratch_install "$QM20"
+dry=$(env -i PATH="$W/bin" HOME="$W/home" "$QM20/qc" uninstall --dry-run 2>&1)
+out=$(env -i PATH="$W/bin" HOME="$W/home" "$QM20/qc" uninstall 2>&1)
+QP20=$(cd "$QM20" && pwd -P)
+if printf '%s' "$dry" | grep -q "^Would remove $QP20/qc-memory\$" && [ ! -e "$QM20/qc-memory" ] && [ ! -e "$QM20/claude" ] \
+    && printf '%s' "$out" | grep -q "^Removed $QP20/qc-memory\$" && printf '%s' "$out" | grep -q 'claude mcp remove --scope user qc-memory'; then
+    ok "qc uninstall 20: qc uninstall removes qc-memory too (and lists it in a dry run)"
+else
+    bad "qc uninstall 20: [$dry] [$out]"
+fi
+rm -f "$W/home/.claude.json"
+
+mkdir -p "$W/setupbin"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/claude-args"\nexit ${STUB_EXIT:-0}\n' "$W" > "$W/setupbin/claude"
+chmod 755 "$W/setupbin/claude"
+: > "$W/claude-args"
+s1=$(HOME="$MH" PATH="$W/setupbin:$PATH" "$QM" setup < /dev/null 2>&1); r1=$?
+s2=$(HOME="$MH" PATH="$W/setupbin:$PATH" "$QM" setup --yes 2>&1); r2=$?
+s3=$(HOME="$MH" PATH="$W/setupbin:$PATH" QUIETCLAUDE_PRO_PATH= "$QC" memory setup --remove --yes 2>&1); r3=$?
+s4=$(HOME="$MH" PATH="$W/setupbin:$PATH" STUB_EXIT=1 "$QM" setup --yes 2>&1); r4=$?
+QMR=$(cd "$ROOT" && pwd -P)/qc-memory
+if [ "$r1" -eq 1 ] && printf '%s' "$s1" | grep -q 'needs --yes' && printf '%s' "$s1" | grep -q "claude mcp add --scope user qc-memory -- $QMR serve" \
+    && [ "$r2" -eq 0 ] && [ "$r3" -eq 0 ] && [ "$r4" -eq 1 ] && printf '%s' "$s4" | grep -q 'did not succeed' \
+    && [ "$(sed -n 1p "$W/claude-args")" = "mcp add --scope user qc-memory -- $QMR serve" ] \
+    && [ "$(sed -n 2p "$W/claude-args")" = "mcp remove --scope user qc-memory" ]; then
+    ok "memory 11: setup shows Claude Code's own command, asks (or --yes), runs claude mcp add or remove, and reports a failure"
+else
+    bad "memory 11: $r1 [$s1] $r2 [$s2] $r3 [$s3] $r4 [$s4] $(cat "$W/claude-args")"
+fi
+
+# memory 12: a home folder reached through a symbolic link (macOS /var is /private/var) works;
+# a store file that is itself a link is still refused.
+mkdir -p "$W/real-home"
+ln -s "$W/real-home" "$W/link-home"
+o1=$(HOME="$W/link-home" "$QM" stats 2>&1); r1=$?
+mkdir -p "$W/real-home/.quietclaude/memory"
+: > "$W/elsewhere.db"
+ln -s "$W/elsewhere.db" "$W/real-home/.quietclaude/memory/linked.db"
+o2=$(HOME="$W/link-home" "$QM" stats --store linked 2>&1); r2=$?
+if [ "$r1" -eq 0 ] && [ -f "$W/real-home/.quietclaude/memory/default.db" ] && [ "$r2" -ne 0 ] && [ ! -s "$W/elsewhere.db" ]; then
+    ok "memory 12: a home folder behind a symbolic link works; a store file that is a link is refused"
+else
+    bad "memory 12: $r1 [$o1] $r2 [$o2]"
 fi
 
 printf '%d passed, %d failed\n' "$pass" "$fail"

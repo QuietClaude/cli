@@ -3,3 +3,6 @@ tests/replay
 *.o
 libquietclaude.a
 src/*.o
+qc-memory
+tests/qc-memory-testing
+src/memory/vendor/*.o

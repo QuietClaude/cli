@@ -20,7 +20,8 @@ curl -fsSL https://quietclaude.com/install.sh | sh
 ```
 
 The script downloads the release for your machine, checks it against `SHA256SUMS`, and puts it in
-`/usr/local/sbin` as `claude` with a `qc` link next to it. It asks for `sudo` only for that last
+`/usr/local/sbin` as `claude` with a `qc` link next to it, plus `qc-memory` (about 2 MB, see
+[Memory](#memory)). To leave `qc-memory` out, end the line with `sh -s -- --no-memory`. It asks for `sudo` only for that last
 copy. To avoid `sudo`, pick a folder you own:
 
 ```sh
@@ -190,12 +191,56 @@ The tests replay real Claude Code output recorded in `tests/fixtures/` through t
 and one byte at a time, and compare the result with `tests/expected/`. `tests/pty_check.py` runs
 the built binary in a pseudoterminal and checks that the banner is gone and the rest is intact.
 
+## Memory
+
+`qc-memory` gives Claude Code a long-term memory that stays on your computer. Claude saves facts,
+decisions and preferences in it and looks them up in later sessions. It is off until you turn it
+on:
+
+```sh
+qc memory setup
+```
+
+This shows and then runs Claude Code's own `claude mcp add` command, so Claude Code starts
+`qc-memory` in every session. `qc memory setup --remove` takes it out again. QuietClaude changes
+Claude Code's settings only here, and only after you say yes.
+
+The memories are in `~/.quietclaude/memory/default.db`, a SQLite file only you can read. Nothing
+leaves your computer. To see and delete them yourself:
+
+| Command | What it does |
+|---|---|
+| `qc memory search <words>` | memories that contain these words |
+| `qc memory show <id>` | every field of one memory |
+| `qc memory forget <id>` | deletes one memory, after asking |
+| `qc memory stats` | where the file is and how many memories it holds |
+| `qc memory export <file>` / `import <file>` | a JSON copy, for a backup or another computer |
+
+Search is by keywords, with word stems, ranked with each memory's importance. There is no
+meaning-based search, so a memory is found by the words it contains. Content that looks like a key,
+token or password is refused. The tools have the same names as the Mnemosyne memory server, so the
+same prompts work with either.
+
 ## Pro
 
 The free launcher stays free and open source. QuietClaude Pro is a separate paid program that adds
 profiles for several Claude Code accounts, a header line you choose instead of the banner, config
-sync between your machines, and updates with `qc update`. Buy it at
+sync between your machines, updates with `qc update`, and other model providers. Buy it at
 [quietclaude.com/pro](https://quietclaude.com/pro).
+
+Other model providers: some providers offer an API that works like Anthropic's, so Claude Code can
+run on their models. With Pro, `qc provider add` saves your own key for such a provider (it asks for
+the key without showing it, checks it with one short request, and keeps it in a file only you can
+read), and `qc +<name>` starts one Claude Code session on that provider. Your Claude Code settings
+are not changed, and other terminals keep using Anthropic unless you make the provider the default.
+By default every such session says which provider it uses when it starts. Only providers with an Anthropic-compatible API work; QuietClaude does not
+translate between API formats. Anthropic does not support Claude Code on other providers' models,
+so features such as Remote Control are off in those sessions.
+
+Memory with Pro: `qc memory` adds a menu to connect a memory server you run (such as Mnemosyne) or
+use `qc-memory`, a memory per profile, memory turned off for chosen providers, and reminders that
+make Claude look up the memory when a session starts. With Pro, `qc memory setup` wires
+`qc-memory` into each session instead of changing Claude Code's settings.
 
 To install it, run this and type the licence key from your Gumroad receipt when asked:
 

@@ -98,7 +98,7 @@ static char *find_in_path(const char *name)
 }
 
 /* True when the file is small enough to be this launcher and contains a name only the launcher has. */
-static int looks_like_launcher(const char *path)
+static int file_contains(const char *path, const char *marker)
 {
     struct stat st;
     if (stat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > (16 << 20)) {
@@ -112,9 +112,20 @@ static int looks_like_launcher(const char *path)
     char *data = qc_xmalloc(size);
     size_t got = fread(data, 1, size, file);
     fclose(file);
-    int found = got == size && memmem(data, size, "QUIETCLAUDE_CLAUDE_PATH", strlen("QUIETCLAUDE_CLAUDE_PATH")) != NULL;
+    int found = got == size && memmem(data, size, marker, strlen(marker)) != NULL;
     free(data);
     return found;
+}
+
+static int looks_like_launcher(const char *path)
+{
+    return file_contains(path, "QUIETCLAUDE_CLAUDE_PATH");
+}
+
+/* qc-memory, installed next to the launcher by install.sh. */
+static int looks_like_qc_memory(const char *path)
+{
+    return file_contains(path, "qc-memory.log");
 }
 
 /* The home folder of a local user, read from /etc/passwd. getpwnam is avoided because a static
@@ -271,6 +282,8 @@ int qc_uninstall(int argc, char **argv)
         return QC_EXIT_FAIL;
     }
     char *folder = dir_of(self);
+    char *memory_binary = qc_join_path(folder, "qc-memory");
+    int has_memory_binary = looks_like_qc_memory(memory_binary);
 
     /* Links to remove: the qc link next to the launcher, and the one this command was run through. */
     char *links[2] = { NULL, NULL };
@@ -321,6 +334,9 @@ int qc_uninstall(int argc, char **argv)
         } else if (has_pro_binary) {
             printf("Would remove %s\n", pro_binary);
         }
+        if (has_memory_binary) {
+            printf("Would remove %s\n", memory_binary);
+        }
         printf("Would remove %s\n", self);
         printf("Dry run: nothing was changed.\n");
         goto done;
@@ -368,12 +384,22 @@ int qc_uninstall(int argc, char **argv)
             remove_file(links[i], &failures);
         }
     }
+    if (has_memory_binary) {
+        remove_file(memory_binary, &failures);
+    }
     remove_file(self, &failures);
 
     printf("The name claude goes back to Claude Code. Run 'hash -r' or open a new terminal.\n");
     printf("If you added an alias for claude to your shell profile, remove that line too.\n");
+    if (has_memory_binary && home != NULL) {
+        char *claude_json = qc_join_path(home, ".claude.json");
+        if (file_contains(claude_json, "\"qc-memory\"")) {
+            printf("Claude Code still lists qc-memory. Remove it with: claude mcp remove --scope user qc-memory\n");
+        }
+        free(claude_json);
+    }
     if (pro_dir_present) {
-        printf("Left alone: %s (QuietClaude Pro: licence, profiles and sync files).\n", pro_dir);
+        printf("Left alone: %s (your memories, and QuietClaude Pro's licence, profiles and sync files).\n", pro_dir);
         printf("Delete it yourself if you no longer want it: rm -rf %s\n", pro_dir);
     }
     result = failures > 0 ? QC_EXIT_FAIL : 0;
@@ -381,6 +407,7 @@ int qc_uninstall(int argc, char **argv)
 done:
     free(self);
     free(folder);
+    free(memory_binary);
     free(links[0]);
     free(links[1]);
     free(home);

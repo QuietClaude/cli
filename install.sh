@@ -7,6 +7,16 @@ ALIAS=${ALIAS-qc}
 SOURCE=${SOURCE-}
 VERSION=${VERSION-}
 BASE=${QUIETCLAUDE_RELEASE_BASE:-https://github.com/QuietClaude/cli}
+# qc-memory, the local memory for Claude Code, is installed next to the launcher unless
+# --no-memory is given (curl ... | sh -s -- --no-memory) or MEMORY=0.
+MEMORY=${MEMORY:-1}
+MEMORY_SOURCE=${MEMORY_SOURCE-}
+for arg in "$@"; do
+    case $arg in
+        --no-memory) MEMORY=0 ;;
+        *) echo "install.sh: unknown option $arg (known: --no-memory)" >&2; exit 2 ;;
+    esac
+done
 
 tmp=
 cleanup() {
@@ -26,6 +36,9 @@ if [ -z "$SOURCE" ] && [ -x ./qc ]; then
 fi
 
 if [ -n "$SOURCE" ]; then
+    if [ "$MEMORY" = 1 ] && [ -z "$MEMORY_SOURCE" ] && [ -x "$(dirname "$SOURCE")/qc-memory" ]; then
+        MEMORY_SOURCE=$(dirname "$SOURCE")/qc-memory
+    fi
     if [ ! -f "$SOURCE" ]; then
         fail "$SOURCE is not built; run 'make' first."
     fi
@@ -76,6 +89,23 @@ else
         exit 1
     fi
     SOURCE=$tmp/$asset
+    if [ "$MEMORY" = 1 ]; then
+        mem_asset=qc-memory-${asset#quietclaude-}
+        mem_expected=$(awk -v name="$mem_asset" '{ n = $2; sub(/^\*/, "", n); if (n == name) { print $1; exit } }' "$tmp/SHA256SUMS")
+        if [ -z "$mem_expected" ]; then
+            echo "This release has no qc-memory for $os/$arch; installing the launcher only."
+        else
+            fetch "$url/$mem_asset" "$tmp/$mem_asset" || fail "download failed: $url/$mem_asset"
+            mem_actual=$(digest "$tmp/$mem_asset")
+            if [ "$mem_actual" != "$mem_expected" ]; then
+                echo "install.sh: checksum mismatch for $mem_asset; nothing was installed." >&2
+                echo "expected $mem_expected" >&2
+                echo "actual   $mem_actual" >&2
+                exit 1
+            fi
+            MEMORY_SOURCE=$tmp/$mem_asset
+        fi
+    fi
 fi
 
 dest_dir=$(dirname "$DEST")
@@ -106,6 +136,12 @@ fi
 
 installed=$("$DEST" --version | head -n 1)
 echo "$installed installed at $DEST"
+
+if [ "$MEMORY" = 1 ] && [ -n "$MEMORY_SOURCE" ]; then
+    run install -m 0755 "$MEMORY_SOURCE" "$dest_dir/qc-memory"
+    echo "qc-memory installed at $dest_dir/qc-memory (about 2 MB): a memory for Claude Code on this computer."
+    echo "Turn it on for Claude Code with: qc memory setup. To leave it out, install with --no-memory."
+fi
 
 if [ "$(command -v claude 2>/dev/null || true)" != "$DEST" ]; then
     echo "Reminder: $dest_dir must precede Claude Code's own claude in PATH,"
