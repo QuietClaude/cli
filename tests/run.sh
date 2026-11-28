@@ -1273,7 +1273,7 @@ after=$(HOME="$MH" "$QM" search banana 2>&1)
 left=$(cat "$DB"* | grep -ac 'forget me later')
 usage=$(HOME="$MH" "$QM" frobnicate 2>&1); r3=$?
 if printf '%s' "$srch" | grep -q "^$id  20[0-9-]*  0.50  \[cli\] forget me later, banana" && printf '%s' "$show" | grep -q "^id:          $id" \
-    && printf '%s' "$show" | grep -q '^importance:  0.50' && printf '%s' "$stats" | grep -q "^store:       $DB" \
+    && printf '%s' "$show" | grep -q '^importance:  0.50' && printf '%s' "$stats" | grep -qx "store:       $(cd "$(dirname "$DB")" && pwd -P)/default.db" \
     && printf '%s' "$stats" | grep -q '^schema:      1' && printf '%s' "$stats" | grep -Eq '^memories:    [0-9]+ \(1 outdated\)' \
     && [ "$r2" -eq 0 ] && [ "$after" = "No memories match." ] && [ "$left" -eq 0 ] && [ "$r3" -eq 2 ] && printf '%s' "$usage" | grep -q '^usage: qc-memory'; then
     case $noyes in *"needs --yes"*) [ "$r1" -eq 1 ] && ok "memory 6: search, show, stats and forget (asks first, --yes for scripts) on the command line" || bad "memory 6: r1=$r1" ;;
@@ -1339,7 +1339,7 @@ chmod 755 "$W/fake-pro"
 mf=$(HOME="$MH" QUIETCLAUDE_PRO_PATH="$W/fake-pro" "$QC" memory connect x https://x 2>&1)
 mh=$(HOME="$MH" "$QC" memory 2>&1)
 mn=$(HOME="$MH" QUIETCLAUDE_MEMORY_PATH="$W/no-such" PATH=/nonexistent "$QC" memory stats 2>&1); r5=$?
-if [ "$r1" -eq 0 ] && printf '%s' "$mq" | grep -q "^store:       $DB" && [ "$r2" -eq 2 ] && printf '%s' "$mp" | grep -q "'qc memory' is part of QuietClaude Pro" \
+if [ "$r1" -eq 0 ] && printf '%s' "$mq" | grep -qx "store:       $(cd "$(dirname "$DB")" && pwd -P)/default.db" && [ "$r2" -eq 2 ] && printf '%s' "$mp" | grep -q "'qc memory' is part of QuietClaude Pro" \
     && [ "$mf" = "pro: memory connect x https://x" ] && printf '%s' "$mh" | grep -q '^usage: qc-memory' \
     && [ "$r5" -eq 1 ] && printf '%s' "$mn" | grep -q 'qc-memory is not installed'; then
     ok "memory 10: qc memory runs qc-memory next to qc without Pro, hands everything to Pro when installed, and names Pro-only verbs"
