@@ -1398,5 +1398,20 @@ else
     bad "memory 11: $r1 [$s1] $r2 [$s2] $r3 [$s3] $r4 [$s4] $(cat "$W/claude-args")"
 fi
 
+# memory 12: a home folder reached through a symbolic link (macOS /var is /private/var) works;
+# a store file that is itself a link is still refused.
+mkdir -p "$W/real-home"
+ln -s "$W/real-home" "$W/link-home"
+o1=$(HOME="$W/link-home" "$QM" stats 2>&1); r1=$?
+mkdir -p "$W/real-home/.quietclaude/memory"
+: > "$W/elsewhere.db"
+ln -s "$W/elsewhere.db" "$W/real-home/.quietclaude/memory/linked.db"
+o2=$(HOME="$W/link-home" "$QM" stats --store linked 2>&1); r2=$?
+if [ "$r1" -eq 0 ] && [ -f "$W/real-home/.quietclaude/memory/default.db" ] && [ "$r2" -ne 0 ] && [ ! -s "$W/elsewhere.db" ]; then
+    ok "memory 12: a home folder behind a symbolic link works; a store file that is a link is refused"
+else
+    bad "memory 12: $r1 [$o1] $r2 [$o2]"
+fi
+
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
