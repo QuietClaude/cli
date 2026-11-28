@@ -1,0 +1,31 @@
+name: ci
+
+# Builds and tests qc and qc-memory on the four release runners for every branch push and pull
+# request. Publishes nothing; releases come from release.yml on a tag.
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: make
+      - run: make test
+      - run: |
+          ./qc --version
+          ./qc-memory --version
+          for bin in qc qc-memory; do
+            if [ "$(uname -s)" = Linux ]; then ldd "./$bin" 2>&1 | grep -q "not a dynamic executable"; else otool -L "./$bin"; fi
+          done
