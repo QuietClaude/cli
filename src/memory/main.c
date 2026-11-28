@@ -1,4 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE
+#endif
 /* qc-memory: a memory for Claude Code that lives on this computer. `serve` speaks MCP over stdio;
  * the other verbs let the user see and delete what was saved. */
 #include "../quietclaude.h"
