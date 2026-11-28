@@ -73,7 +73,19 @@ static int memory_dir(char *out, size_t cap)
     char top[4096];
     snprintf(top, sizeof top, "%s/.quietclaude", home_dir());
     snprintf(out, cap, "%s/memory", top);
-    return private_dir(top) == 0 && private_dir(out) == 0 ? 0 : -1;
+    if (private_dir(top) != 0 || private_dir(out) != 0) {
+        return -1;
+    }
+    /* The store opens with SQLITE_OPEN_NOFOLLOW, which refuses a symbolic link anywhere in the
+     * path. A home folder may sit behind one (macOS /var is /private/var), so name the folder by
+     * its real path; the store file itself must still not be a link. */
+    char *real = realpath(out, NULL);
+    if (real == NULL) {
+        return -1;
+    }
+    snprintf(out, cap, "%s", real);
+    free(real);
+    return 0;
 }
 
 static int store_name_ok(const char *name)
