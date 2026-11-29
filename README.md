@@ -234,7 +234,8 @@ Other model providers: some providers offer an API that works like Anthropic's, 
 run on their models. With Pro, `qc provider add` saves your own key for such a provider (it asks for
 the key without showing it, checks it with one short request, and keeps it in a file only you can
 read), and `qc +<name>` starts one Claude Code session on that provider. Your Claude Code settings
-are not changed, and other terminals keep using Anthropic unless you make the provider the default.
+are not changed. Plain `qc` stays on Anthropic: to use a provider without `+<name>`, give it a
+profile (`qc @<name>`), and `qc default` brings plain `qc` back to the default profile.
 By default every such session says which provider it uses when it starts. Only providers with an Anthropic-compatible API work; QuietClaude does not
 translate between API formats. Anthropic does not support Claude Code on other providers' models,
 so features such as Remote Control are off in those sessions.
