@@ -131,12 +131,13 @@ qc -p "summarise this repository"
 claude update
 ```
 
-`claude --version` shows which launcher is running and which Claude Code it found. Claude Code's
-own version follows:
+`claude --version` shows which launcher is running, the Pro version when Pro is installed, and
+which Claude Code it found. Claude Code's own version follows:
 
 ```
-QuietClaude 0.1.0
+QuietClaude 0.5.1
   launcher:     /usr/local/sbin/claude
+  pro:          0.3.0 (~/.quietclaude/pro)
   claude code:  /home/you/.local/bin/claude
 2.1.304 (Claude Code)
 ```
