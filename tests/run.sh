@@ -327,7 +327,7 @@ fi
 
 out=$(QUIETCLAUDE_PRO_PATH="$W/pro" "$W/links/qc" pro --x 2>&1)
 status=$?
-if [ "$status" -eq 0 ] && printf '%s' "$out" | grep -q 'pro stub: pro --x' && printf '%s' "$out" | grep -q 'QUIETCLAUDE_CORE_VERSION=0.5.0'; then
+if [ "$status" -eq 0 ] && printf '%s' "$out" | grep -q 'pro stub: pro --x' && printf '%s' "$out" | grep -q 'QUIETCLAUDE_CORE_VERSION=0.5.1'; then
     ok "dispatch 14: qc pro --x runs the stub with argv and core version"
 else
     bad "dispatch 14: status $status: $out"
@@ -360,7 +360,7 @@ else
 fi
 
 out=$(QUIETCLAUDE_PRO_PATH="$W/pro" QUIETCLAUDE_CLAUDE_PATH="$W/stubclaude" "$W/links/qc" --model opus -p 'reply ok' 2>&1 | cat)
-if printf '%s' "$out" | grep -q 'pro stub: --model opus -p reply ok' && printf '%s' "$out" | grep -q 'QUIETCLAUDE_CORE_VERSION=0.5.0' \
+if printf '%s' "$out" | grep -q 'pro stub: --model opus -p reply ok' && printf '%s' "$out" | grep -q 'QUIETCLAUDE_CORE_VERSION=0.5.1' \
     && ! printf '%s' "$out" | grep -q 'stub claude'; then
     ok "dispatch 16: with Pro installed, a plain launch goes to Pro"
 else
@@ -388,10 +388,26 @@ else
 fi
 
 out=$(QUIETCLAUDE_PRO_PATH="$W/pro" QUIETCLAUDE_CLAUDE_PATH="$W/stubclaude" "$W/links/qc" --version 2>&1 | cat)
-if printf '%s' "$out" | grep -q '^QuietClaude 0.5.0' && ! printf '%s' "$out" | grep -q 'pro stub'; then
+if printf '%s' "$out" | grep -q '^QuietClaude 0.5.1' && ! printf '%s' "$out" | grep -q 'pro stub'; then
     ok "dispatch 16d: --version stays with the free launcher"
 else
     bad "dispatch 16d: $out"
+fi
+
+printf '#!/bin/sh\ncase ${1-} in --version) echo "QuietClaude Pro 4.5.6 (core 0.5.0)" ;; esac\n' > "$W/vpro"
+printf '#!/bin/sh\nsleep 20\n' > "$W/slowpro"
+chmod 755 "$W/vpro" "$W/slowpro"
+v1=$(QUIETCLAUDE_PRO_PATH="$W/vpro" QUIETCLAUDE_CLAUDE_PATH="$W/stubclaude" "$W/links/qc" --version 2>&1 | cat)
+start=$(date +%s)
+v2=$(QUIETCLAUDE_PRO_PATH="$W/slowpro" QUIETCLAUDE_CLAUDE_PATH="$W/stubclaude" "$W/links/qc" --version 2>&1 | cat)
+took=$(( $(date +%s) - start ))
+v3=$(QUIETCLAUDE_PRO_PATH="$W/nothing-here" HOME="$W/no-home" QUIETCLAUDE_CLAUDE_PATH="$W/stubclaude" "$W/links/qc" --version 2>&1 | cat)
+if [ "$(printf '%s\n' "$v1" | sed -n 3p)" = "  pro:          4.5.6 ($W/vpro)" ] \
+    && printf '%s\n' "$v2" | grep -qx "  pro:          installed, version unknown ($W/slowpro)" && [ "$took" -le 6 ] \
+    && ! printf '%s' "$v3" | grep -q 'pro:'; then
+    ok "dispatch 16e: --version names the installed Pro and its version, gives up on a Pro that hangs, and says nothing without Pro"
+else
+    bad "dispatch 16e: [$v1] [$v2] took=$took [$v3]"
 fi
 
 err=$(PATH=/usr/bin "$W/links/qc" update 2>&1 >/dev/null)
@@ -407,7 +423,7 @@ chmod 644 "$W/download"
 out=$(cd "$W" && env -u QUIETCLAUDE_PRO_PATH HOME="$W/home" "$W/links/qc" pro install download --key - 2>&1)
 status=$?
 if [ "$status" -eq 0 ] && printf '%s' "$out" | grep -q 'pro stub: pro install download --key -' \
-    && printf '%s' "$out" | grep -q 'QUIETCLAUDE_CORE_VERSION=0.5.0' && [ -x "$W/download" ]; then
+    && printf '%s' "$out" | grep -q 'QUIETCLAUDE_CORE_VERSION=0.5.1' && [ -x "$W/download" ]; then
     ok "dispatch 18: qc pro install <file> without Pro runs the downloaded file"
 else
     bad "dispatch 18: status $status: $out"
@@ -784,7 +800,7 @@ fi
 # qc update goes to Pro. $W/pro is the stub that prints its arguments.
 out=$(QUIETCLAUDE_PRO_PATH="$W/pro" "$W/links/qc" update --check 2>&1)
 status=$?
-if [ "$status" -eq 0 ] && printf '%s' "$out" | grep -q '^pro stub: pro update --check$' && printf '%s' "$out" | grep -q 'QUIETCLAUDE_CORE_VERSION=0.5.0'; then
+if [ "$status" -eq 0 ] && printf '%s' "$out" | grep -q '^pro stub: pro update --check$' && printf '%s' "$out" | grep -q 'QUIETCLAUDE_CORE_VERSION=0.5.1'; then
     ok "qc update 1: with Pro installed, qc update --check runs pro update --check"
 else
     bad "qc update 1: status $status: $out"

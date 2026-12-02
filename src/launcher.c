@@ -3,11 +3,68 @@
 #endif
 #include "quietclaude.h"
 
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+static char *find_pro(void);
+
+/* Pro's version from the first line of `pro --version` ("QuietClaude Pro 0.3.0 (core 0.5.0)"), read
+ * with a short time limit so a broken Pro never holds up `qc -v`. Fills out with "" when unknown. */
+static void pro_version(const char *pro, char *out, size_t cap)
+{
+    out[0] = '\0';
+    int fds[2];
+    if (pipe(fds) != 0) {
+        return;
+    }
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(fds[0]);
+        close(fds[1]);
+        return;
+    }
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_RDWR);
+        dup2(fds[1], STDOUT_FILENO);
+        if (devnull >= 0) {
+            dup2(devnull, STDIN_FILENO);
+            dup2(devnull, STDERR_FILENO);
+        }
+        close(fds[0]);
+        close(fds[1]);
+        execl(pro, pro, "--version", (char *)NULL);
+        _exit(127);
+    }
+    close(fds[1]);
+    char buf[256];
+    size_t got = 0;
+    struct pollfd pfd = { fds[0], POLLIN, 0 };
+    while (got < sizeof buf - 1 && poll(&pfd, 1, 3000) > 0) {
+        ssize_t n = read(fds[0], buf + got, sizeof buf - 1 - got);
+        if (n <= 0) {
+            break;
+        }
+        got += (size_t)n;
+    }
+    buf[got] = '\0';
+    close(fds[0]);
+    if (waitpid(pid, NULL, WNOHANG) == 0) {
+        kill(pid, SIGKILL);
+    }
+    waitpid(pid, NULL, 0);
+    const char *prefix = "QuietClaude Pro ";
+    if (strncmp(buf, prefix, strlen(prefix)) == 0) {
+        size_t n = strcspn(buf + strlen(prefix), " \n");
+        snprintf(out, cap, "%.*s", (int)n, buf + strlen(prefix));
+    }
+}
 
 static int print_version(const char *argv0, const char *version_arg)
 {
@@ -19,6 +76,17 @@ static int print_version(const char *argv0, const char *version_arg)
     }
     printf("QuietClaude %s\n", QUIETCLAUDE_VERSION);
     printf("  %-14s%s\n", "launcher:", self != NULL ? self : argv0);
+    char *pro = find_pro();
+    if (pro != NULL) {
+        char version[64];
+        pro_version(pro, version, sizeof version);
+        const char *home = getenv("HOME");
+        size_t home_len = home != NULL ? strlen(home) : 0;
+        int under_home = home_len > 0 && strncmp(pro, home, home_len) == 0 && pro[home_len] == '/';
+        printf("  %-14s%s (%s%s)\n", "pro:", version[0] != '\0' ? version : "installed, version unknown",
+               under_home ? "~" : "", under_home ? pro + home_len : pro);
+        free(pro);
+    }
     printf("  %-14s%s\n", "claude code:", claude != NULL ? claude : "not found");
     if (fflush(stdout) != 0) {
         qc_report_error("write stdout");
